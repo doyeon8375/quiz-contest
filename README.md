@@ -28,7 +28,7 @@
 | 테이블 | 더한 열 |
 |---|---|
 | qz_profiles | created_at |
-| qz_contests | source_text(대회 자료), created_at |
+| qz_contests | source_text(대회 자료), ai_calls(AI 초안 호출 횟수, 대회당 20회 제한), created_at |
 | qz_questions | criterion(판단 기준), evidence(근거 문장), evidence_source(근거의 출처), origin(manual/ai), created_at |
 | qz_attempts | is_late(지각 여부), leave_count(화면 이탈 횟수), question_order(섞은 문항 순서), choice_orders(문항별 섞은 선택지 순서) |
 | qz_responses | (변경 없음, choice는 null이면 고르지 않음) |
