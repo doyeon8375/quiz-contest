@@ -75,6 +75,18 @@ alter table public.qz_responses enable row level security;
 revoke all on table public.qz_profiles, public.qz_contests, public.qz_questions,
   public.qz_attempts, public.qz_responses from public, anon, authenticated;
 
+-- ---------- 이중 잠금: 직접 접근 거부 정책(RESTRICTIVE) ----------
+-- 12/14 Supabase MCP(apply_migration: qz_explicit_deny_policies)로 실제 DB에 적용한 것과 같다.
+-- security definer 함수는 테이블 소유자 권한으로 실행되어 RLS를 우회하므로 앱 동작에는 영향 없음.
+do $$
+declare t text;
+begin
+  foreach t in array array['qz_profiles','qz_contests','qz_questions','qz_attempts','qz_responses'] loop
+    execute format('drop policy if exists %I on public.%I', t||'_deny_direct', t);
+    execute format('create policy %I on public.%I as restrictive for all to anon, authenticated using (false) with check (false)', t||'_deny_direct', t);
+  end loop;
+end $$;
+
 -- ---------- 새 사용자 → 프로필 행 (역할은 비워 둠) ----------
 create or replace function public.qz_handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
