@@ -1,0 +1,22 @@
+select jsonb_object_agg(id::text, correct_choice)::text as ans from qz_questions where contest_id='11111111-1111-1111-1111-111111111111' \gset
+set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-00000000000c';
+select 'submit p1', qz_submit('11111111-1111-1111-1111-111111111111', :'ans'::jsonb);
+select 'resubmit (막힘)'; select qz_submit('11111111-1111-1111-1111-111111111111', '{}');
+select 'my answers before reveal', qz_my_answers('11111111-1111-1111-1111-111111111111');
+set request.jwt.claim.sub='00000000-0000-0000-0000-00000000000d';
+select qz_start_attempt('11111111-1111-1111-1111-111111111111') is not null;
+reset role;
+update qz_attempts set started_at = now()-interval '6 minutes' where player_id='00000000-0000-0000-0000-00000000000d';
+set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-00000000000d';
+select 'late attempt still has questions', json_array_length(qz_get_my_attempt('11111111-1111-1111-1111-111111111111')->'questions');
+select 'late submit', qz_submit('11111111-1111-1111-1111-111111111111', :'ans'::jsonb);
+set role anon; set request.jwt.claim.sub='';
+select 'anon leaderboard', qz_leaderboard('11111111-1111-1111-1111-111111111111');
+select 'anon list', json_array_length(qz_list_contests());
+select 'anon start (denied)'; select qz_start_attempt('11111111-1111-1111-1111-111111111111');
+reset role;
+update qz_contests set ends_at=now()-interval '6 minutes', starts_at=now()-interval '20 minutes' where id='11111111-1111-1111-1111-111111111111';
+set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-00000000000c';
+select 'after reveal', qz_my_answers('11111111-1111-1111-1111-111111111111')::text;
+set request.jwt.claim.sub='00000000-0000-0000-0000-00000000000a';
+select 'setter attempts', qz_setter_attempts('11111111-1111-1111-1111-111111111111');
