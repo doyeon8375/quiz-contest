@@ -56,6 +56,9 @@ export async function saveSource(contestId, text) {
 
 export async function addQuestion(contestId, q) {
   if (!isUuid(contestId)) return { ok: false, message: '막힘: 대회가 없습니다' };
+  // 리뷰 [7]: 서버 액션은 누구나 직접 부를 수 있으므로 형태를 먼저 검사한다
+  if (!q || typeof q !== 'object' || !Array.isArray(q.choices) || q.choices.length !== 4)
+    return { ok: false, message: '막힘: 문항 형식이 올바르지 않습니다' };
   const supabase = await createClient();
   const { error } = await supabase.rpc('qz_add_question', {
     p_contest_id: contestId,
@@ -111,6 +114,8 @@ export async function startAttempt(contestId) {
 
 export async function submitAnswers(contestId, answers) {
   if (!isUuid(contestId)) return { ok: false, message: '막힘: 대회가 없습니다' };
+  if (answers !== null && answers !== undefined && typeof answers !== 'object')
+    return { ok: false, message: '막힘: 답안 형식이 올바르지 않습니다' };
   const clean = {};
   for (const [k, v] of Object.entries(answers || {})) {
     if (isUuid(k) && /^[1-4]$/.test(String(v))) clean[k] = Number(v);

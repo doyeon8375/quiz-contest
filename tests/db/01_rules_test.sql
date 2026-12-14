@@ -45,6 +45,5 @@ select 'T20 start again (막힘)'; select qz_start_attempt('11111111-1111-1111-1
 select 'T21 attempt has no answers'; select qz_get_my_attempt('11111111-1111-1111-1111-111111111111')::text ~ 'correct';
 select json_array_length(qz_get_my_attempt('11111111-1111-1111-1111-111111111111')->'questions') as nq;
 select 'T22 leave'; select qz_record_leave('11111111-1111-1111-1111-111111111111');
-select 'T23 submit all correct';
-select qz_submit('11111111-1111-1111-1111-111111111111', (select jsonb_object_agg(id::text, correct_choice) from (select * from qz_questions where false) z));
+-- T23 제출 시험은 02_submit_test.sql에서 한다(리뷰 [9]: 예전 T23은 직접 테이블을 읽어 시험이 되지 않았음)
 reset role;

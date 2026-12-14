@@ -20,12 +20,15 @@ create table if not exists public.qz_contests (
   starts_at timestamptz not null,
   ends_at timestamptz not null,
   source_text text not null default '',
+  ai_calls int not null default 0,
   created_at timestamptz not null default now(),
   constraint qz_contests_duration check (
     ends_at - starts_at >= interval '6 minutes'
     and ends_at - starts_at <= interval '24 hours'
   )
 );
+
+alter table public.qz_contests add column if not exists ai_calls int not null default 0;
 
 create table if not exists public.qz_questions (
   id uuid primary key default gen_random_uuid(),
@@ -199,9 +202,29 @@ end $$;
 -- ---------- 출제자: 자료와 문항 ----------
 create or replace function public.qz_save_source(p_contest_id uuid, p_text text)
 returns void language plpgsql security definer set search_path = public as $$
+declare v_src text;
 begin
   perform qz_assert_editable(p_contest_id);
+  if length(coalesce(p_text, '')) > 50000 then raise exception '막힘: 자료는 50000자 이하여야 합니다'; end if;
   update qz_contests set source_text = coalesce(p_text, '') where id = p_contest_id;
+  -- 리뷰 [3]: 자료가 바뀌어 근거가 더는 자료에 없는 승인 문항은 초안으로 되돌린다
+  v_src := regexp_replace(coalesce(p_text, ''), '\s+', ' ', 'g');
+  update qz_questions set approved = false
+   where contest_id = p_contest_id and approved
+     and strpos(v_src, trim(regexp_replace(evidence, '\s+', ' ', 'g'))) = 0;
+end $$;
+
+-- 리뷰 [1]: AI 초안 호출 횟수 제한(대회당 20회). 자기 대회, 시작 전에만
+create or replace function public.qz_use_ai_quota(p_contest_id uuid)
+returns int language plpgsql security definer set search_path = public as $$
+declare v int;
+begin
+  perform qz_assert_editable(p_contest_id);
+  if (select count(*) from qz_questions where contest_id = p_contest_id) >= 100 then
+    raise exception '막힘: 문항이 너무 많습니다'; end if;
+  update qz_contests set ai_calls = ai_calls + 1 where id = p_contest_id returning ai_calls into v;
+  if v > 20 then raise exception '막힘: 이 대회의 AI 초안 횟수(20회)를 다 썼습니다'; end if;
+  return v;
 end $$;
 
 create or replace function public.qz_add_question(
@@ -212,10 +235,13 @@ declare v_id uuid; x text;
 begin
   perform qz_assert_editable(p_contest_id);
   if p_body is null or length(trim(p_body)) = 0 then raise exception '막힘: 본문을 입력하세요'; end if;
+  if length(p_body) > 1000 or length(coalesce(p_criterion,'')) > 1000 or length(coalesce(p_evidence,'')) > 1000
+     or length(coalesce(p_evidence_source,'')) > 500 then raise exception '막힘: 글이 너무 깁니다'; end if;
   if p_choices is null or coalesce(array_length(p_choices, 1), 0) <> 4 then
     raise exception '막힘: 선택지는 4개여야 합니다'; end if;
   foreach x in array p_choices loop
     if x is null or length(trim(x)) = 0 then raise exception '막힘: 선택지를 모두 입력하세요'; end if;
+    if length(x) > 500 then raise exception '막힘: 선택지가 너무 깁니다'; end if;
   end loop;
   if p_correct is null or p_correct not between 1 and 4 then raise exception '막힘: 정답은 1~4입니다'; end if;
   if (select count(*) from qz_questions where contest_id = p_contest_id) >= 100 then
@@ -237,6 +263,8 @@ begin
   if not found then raise exception '막힘: 문항이 없습니다'; end if;
   perform qz_assert_editable(q.contest_id);
   if q.approved then raise exception '막힘: 승인한 문항은 고칠 수 없습니다'; end if;
+  if length(coalesce(p_criterion,'')) > 1000 or length(coalesce(p_evidence,'')) > 1000
+     or length(coalesce(p_evidence_source,'')) > 500 then raise exception '막힘: 글이 너무 깁니다'; end if;
   update qz_questions set criterion = coalesce(trim(p_criterion), ''),
          evidence = coalesce(trim(p_evidence), ''), evidence_source = coalesce(trim(p_evidence_source), '')
    where id = q.id;
@@ -266,6 +294,8 @@ begin
   v_ev := trim(regexp_replace(q.evidence, '\s+', ' ', 'g'));
   v_src := regexp_replace(c.source_text, '\s+', ' ', 'g');
   if length(v_ev) = 0 then raise exception '막힘: 근거 문장을 적어야 합니다'; end if;
+  -- 리뷰 [2]: 한두 글자만 근거로 적는 것을 막는다(공백 빼고 5자 이상)
+  if length(regexp_replace(v_ev, '\s', '', 'g')) < 5 then raise exception '막힘: 근거 문장이 너무 짧습니다(자료의 문장을 그대로 따오세요)'; end if;
   if strpos(v_src, v_ev) = 0 then raise exception '막힘: 근거 문장이 자료에 없습니다'; end if;
   if length(trim(q.evidence_source)) = 0 then raise exception '막힘: 근거의 출처를 적어야 합니다'; end if;
   if (select count(distinct lower(trim(x))) from unnest(q.choices) x) <> 4 then
@@ -452,7 +482,8 @@ grant execute on function
   public.qz_delete_question(uuid), public.qz_approve_question(uuid),
   public.qz_setter_questions(uuid), public.qz_setter_attempts(uuid),
   public.qz_start_attempt(uuid), public.qz_get_my_attempt(uuid),
-  public.qz_submit(uuid, jsonb), public.qz_record_leave(uuid), public.qz_my_answers(uuid)
+  public.qz_submit(uuid, jsonb), public.qz_record_leave(uuid), public.qz_my_answers(uuid),
+  public.qz_use_ai_quota(uuid)
   to authenticated;
 
 notify pgrst, 'reload schema';

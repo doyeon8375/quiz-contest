@@ -19,8 +19,10 @@ export async function POST(request) {
     return fail('요청 형식 오류');
   }
   const contestId = body?.contestId;
-  const source = String(body?.source || '').slice(0, 20000);
+  const source = String(body?.source || '');
   if (!isUuid(contestId)) return fail('대회 없음');
+  // 리뷰 [4]: 긴 자료를 몰래 잘라 저장하지 않고 알린다
+  if (source.length > 20000) return fail('자료가 20000자를 넘음');
 
   const supabase = await createClient();
   const { data: userData } = await supabase.auth.getUser();
@@ -30,9 +32,16 @@ export async function POST(request) {
   const { error: srcErr } = await supabase.rpc('qz_save_source', { p_contest_id: contestId, p_text: source });
   if (srcErr) {
     const m = srcErr.message || '';
-    return NextResponse.json({ ok: false, message: m.startsWith('막힘') ? m : `막힘: ${m}` });
+    return NextResponse.json({ ok: false, message: m.startsWith('막힘') ? m : '막힘: 요청을 처리하지 못했습니다' });
   }
   if (!source.trim()) return fail('자료 칸이 비어 있음');
+
+  // 리뷰 [1]: 대회당 AI 호출 횟수 제한(DB가 판정)
+  const { error: qErr } = await supabase.rpc('qz_use_ai_quota', { p_contest_id: contestId });
+  if (qErr) {
+    const m = qErr.message || '';
+    return NextResponse.json({ ok: false, message: m.startsWith('막힘') ? m : '막힘: 요청을 처리하지 못했습니다' });
+  }
 
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) return fail('AI 키가 설정되지 않음');
